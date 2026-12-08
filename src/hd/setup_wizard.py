@@ -632,7 +632,7 @@ async def run_setup(root: Path | None = None) -> int:
 
     try:
         stores = await _prompt_stores(console, settings)
-        console.print("\\n[bold]What should be scanned?[/bold]")
+        console.print("\n[bold]What should be scanned?[/bold]")
         console.print(
             "[dim]All-department mode discovers Home Depot's available categories and "
             "tracks products across brands. Brand mode narrows scanning to selected brands.[/dim]"
