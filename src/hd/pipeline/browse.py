@@ -2030,12 +2030,19 @@ async def run_browse(
                 # and they are a few pages each — and captured for ALL brands:
                 # the node defines the scope, so the brand filter would silently
                 # drop most of what the walk was configured to see.
-                for label, token in settings.shelf_category_walk_list:
+                category_order = settings.shelf_category_walk_list
+                category_key = f"deal-radar|shelf|{store_id}"
+                category_start = cursors.get(category_key, 0) % max(1, len(category_order))
+                category_order = category_order[category_start:] + category_order[:category_start]
+                for label, token in category_order:
                     if client.is_throttled:
                         summary.aborted = True
                         break
                     if budget_spent(client, settings):
                         break
+                    # Rotate the leading department on the next run, including
+                    # when this department consumes the available request budget.
+                    cursors[category_key] = (category_start + 1) % len(category_order)
                     nav = build_nav(settings.root_nav_param, token)
                     walks = await resolve_walks(
                         client, settings, nav, label, store_id, "IN_STORE",
