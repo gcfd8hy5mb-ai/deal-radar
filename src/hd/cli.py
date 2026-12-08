@@ -124,6 +124,36 @@ def init_db() -> None:
     console.print(f"[green]Database initialized. Stores seeded: {settings.store_list}[/green]")
 
 
+@app.command("export-deals")
+def export_deals(
+    output: str = typer.Option("private-exports/deals.json", "--output"),
+    stores: Optional[str] = typer.Option(None, "--stores"),
+) -> None:
+    """Export recorded observations locally; no retailer requests or uploads."""
+    from hd.deal_export import build_export, write_export
+    from hd.db.base import get_session, close_db, sqlite_path
+    settings = Settings()
+    store_ids = _need_stores(
+        [s.strip() for s in stores.split(",") if s.strip()] if stores else settings.store_list
+    )
+    path = sqlite_path(settings.database_url)
+    if path is not None and not path.is_file():
+        console.print("[red]No local database found.[/red]")
+        raise typer.Exit(1)
+
+    async def collect():
+        try:
+            async with get_session(settings) as session:
+                return await build_export(session, store_ids,
+                                          freshness_hours=settings.deal_freshness_hours)
+        finally:
+            await close_db()
+
+    payload = _run(collect())
+    write_export(payload, output)
+    console.print(f"Exported {payload['record_count']} observations to local JSON.")
+
+
 @app.command()
 def add_store(
     store_id: str = typer.Argument(..., help="Store ID to add"),
