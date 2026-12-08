@@ -8,6 +8,7 @@ import tempfile
 
 from sqlalchemy import select, func, and_
 from hd.db.models import Product, StoreSnapshot, Store, ItemPriceStat, WalkCoverage
+from hd.deal_classification import classify
 
 
 def utc(value):
@@ -31,7 +32,7 @@ def normalize(product, snap, store, history, coverage, now, freshness_hours):
                 if original and effective is not None and original >= effective else None)
     observed = utc(snap.ts)
     stale = observed < now - timedelta(hours=freshness_hours) or observed > now
-    return {
+    record = {
         "retailer": "home_depot", "store_id": snap.store_id,
         "store_name": store.name if store else None,
         "item_id": product.item_id, "title": product.title, "brand": product.brand,
@@ -51,6 +52,8 @@ def normalize(product, snap, store, history, coverage, now, freshness_hours):
                     "high_cents": cents(history.high_price),
                     "observation_days": history.obs_days} if history else None,
     }
+    record["classification"] = classify(record)
+    return record
 
 
 async def build_export(session, store_ids, *, freshness_hours=48, now=None):
