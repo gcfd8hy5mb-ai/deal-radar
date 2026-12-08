@@ -81,11 +81,31 @@ class TestExplicitArgumentsStillWork:
         assert result.exit_code == 0, result.output
         assert seen["stores"] == ["6542"]
 
-    def test_browse_still_requires_tokens(self, monkeypatch):
-        """Browse walks only brands with a token, so without one it scans nothing."""
+    def test_browse_requires_a_scope_when_category_only_is_disabled(self, monkeypatch):
+        """An explicit opt-out still refuses a scan with no brand/category scope."""
+        monkeypatch.setenv("CATEGORY_ONLY_ENABLED", "false")
         result = runner.invoke(app, ["browse", "--stores", "6542"])
         assert result.exit_code == 1
-        assert "token" in result.output.lower()
+        assert "scope" in result.output.lower()
+
+    def test_browse_accepts_category_only_mode_without_brand_tokens(self, monkeypatch):
+        from hd.pipeline.browse import BrowseSummary
+
+        seen = {}
+
+        async def fake(*, settings, store_ids, tiers):
+            seen["stores"] = store_ids
+            seen["tiers"] = tiers
+            return BrowseSummary()
+
+        monkeypatch.setenv("CATEGORY_ONLY_ENABLED", "true")
+        monkeypatch.delenv("BRAND_TOKENS", raising=False)
+        monkeypatch.delenv("BRANDS", raising=False)
+        monkeypatch.setattr("hd.pipeline.browse.run_browse", fake)
+        result = runner.invoke(app, ["browse", "--stores", "6542", "--tier", "shelf"])
+        assert result.exit_code == 0, result.output
+        assert seen["stores"] == ["6542"]
+        assert seen["tiers"] == ("shelf",)
 
 
 class TestUnguardedCommands:
