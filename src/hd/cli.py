@@ -74,10 +74,14 @@ def _need_brand_tokens(settings: Settings) -> None:
     succeeds having scanned nothing — the failure this guard exists to prevent.
     Discovery does not use tokens at all and is deliberately not gated on them.
     """
-    if settings.browse_enabled and not (settings.brand_token_list or settings.shelf_category_walk_list):
+    if settings.browse_enabled and not (
+        settings.brand_token_list
+        or settings.shelf_category_walk_list
+        or settings.category_only_enabled
+    ):
         console.print(
-            "[red]No brand tokens configured.[/red] Configure brand facet tokens or shelf categories; "
-            "otherwise this would scan nothing. Run [cyan]hd setup[/cyan] first."
+            "[red]No scan scope configured.[/red] Enable category-only scanning or configure "
+            "brand/category facets. Run [cyan]hd setup[/cyan] first."
         )
         raise typer.Exit(1)
 
@@ -238,7 +242,7 @@ def browse(
     stores: Optional[str] = typer.Option(None, help="Comma-separated store IDs (default: config)"),
     tier: str = typer.Option("both", help="Tier to run: shelf, network, or both"),
 ) -> None:
-    """Facet-driven brand browse: discover + snapshot every brand item by category."""
+    """Browse configured brands or all catalog categories for every brand."""
     setup_logging()
     settings = Settings()
     store_ids = _need_stores(
@@ -247,9 +251,6 @@ def browse(
     _need_brand_tokens(settings)
     if tier not in ("both", "shelf", "network"):
         raise typer.BadParameter("Expected both, shelf, or network", param_hint="tier")
-    if not settings.brand_token_list and tier == "network":
-        raise typer.BadParameter("Category-only browsing requires the shelf tier", param_hint="tier")
-
     async def _browse():
         from hd.db.base import init_db as _init_tables, close_db
         from hd.pipeline.browse import run_browse
