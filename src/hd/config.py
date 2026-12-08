@@ -112,6 +112,9 @@ class Settings(BaseSettings):
     # Keyword search excludes items outside the Tools category and drops some
     # brand items entirely; browse mode walks the brand's own category facets.
     browse_enabled: bool = True
+    # When no brand tokens are configured, discover top-level catalog categories
+    # and scan them across all brands instead of returning an empty run.
+    category_only_enabled: bool = True
     root_nav_param: str = "N-5yc1v"           # catalog root; brand/category tokens append with Z
     brand_tokens: str = ""                    # CSV of Brand:facet-token, written by `hd setup`
     # Brands walked by the network tier only. The shelf tier costs a fixed
