@@ -1,8 +1,8 @@
 # HD Clearance Monitor
 
 Watches specific Home Depot stores for clearance markdowns, price drops and
-restocks on the brands you care about, and tells you when something genuinely
-gets cheaper.
+restocks across all available departments, or on selected brands when you want
+a narrower scan.
 
 Clearance is a per-store event. A tool marked down at your store is often full
 price two towns over, the discount rarely shows up in search, and it is gone
@@ -99,9 +99,9 @@ Then run setup:
 hd setup
 ```
 
-It asks two things you already know — a **ZIP code** and a **brand name** — and
-finds everything else itself. Setup is a conversation: it asks one question at a
-time and waits. **Nothing below is typed by you** — it is a recording of what the
+It asks for your **ZIP code**, then lets you choose all available departments
+or selected brands. Setup is a conversation: it asks one question at a time and
+waits. **Nothing below is typed by you** — it is a recording of what the
 conversation looks like:
 
 ```
@@ -119,9 +119,8 @@ Which stores should be watched?
   3   South Austin (6570)       Sunset Valley     5.6 mi
   Select store(s), e.g. 1 or 1,3 [1]: 1
 
-Which brands should be tracked?
-  Brand name: Ryobi
-  RYOBI -> token m5d (2,412 products)
+What should be scanned?
+  Scan all available departments across all brands? [Y/n]: y
 
 Check it works?
   Working — 329 products, 329 snapshots recorded.
@@ -134,7 +133,8 @@ That transcript is shortened. The full sequence, and what to answer:
 | Use PostgreSQL instead of SQLite? | **Enter** (no) |
 | ZIP code | Your ZIP |
 | Select store(s) | **Enter** for the closest, or `1,3` for two |
-| Brand name | `Milwaukee`, `DEWALT`, `Ryobi` — whatever you are hunting |
+| Scan all available departments? | **Enter** for yes (recommended) |
+| If no, brand name | `Milwaukee`, `DEWALT`, `Ryobi` — whatever you are hunting |
 | Add another brand? | **Enter** for no |
 | Filters | **Enter** to skip |
 | Set up Slack? | **Enter** to skip — you can add it later |
@@ -142,15 +142,14 @@ That transcript is shortened. The full sequence, and what to answer:
 | Install the schedule? | **Enter** for yes — this is what makes it run on its own |
 
 In a prompt like `[y/N]`, the **capital letter is what you get if you just press
-Enter**. Every answer above except the ZIP and the brand is the default.
+Enter**. Every answer above except the ZIP is the default; all-department scanning is the recommended default.
 
 A few steps pause for several seconds while they talk to Home Depot — the store
-lookup, the brand check, and the test scan. That is work, not a freeze.
+lookup and the test scan. That is work, not a freeze.
 
-Setup is **re-runnable** and safe: it verifies before it writes. A brand that
-would have scanned nothing is caught here rather than after a week of empty
-runs. It also offers Slack and scheduling — both skippable, and skipping leaves
-a fully working install.
+Setup is **re-runnable** and safe: it verifies the selected scan scope before
+it writes. It also offers Slack and scheduling — both skippable, and skipping
+leaves a working install.
 
 Then take a first full scan:
 
@@ -263,7 +262,8 @@ deliberately empty, so a fresh clone never scans someone else's neighbourhood.
 | `DATABASE_URL` | `sqlite+aiosqlite:///./dev.db` | SQLite file, or `postgresql+asyncpg://…` with `pip install -e ".[postgres]"` |
 | `STORES` | *(empty)* | Comma-separated store ids |
 | `BRANDS` | *(empty)* | Comma-separated brand names |
-| `BRAND_TOKENS` | *(empty)* | `Brand:token` pairs — browse walks **only** these |
+| `BRAND_TOKENS` | *(empty)* | `Brand:token` pairs for brand-specific browse |
+| `CATEGORY_ONLY_ENABLED` | `true` | Discover catalog departments and scan across all brands when no brand tokens are configured |
 | `PRODUCT_LINE_FILTERS` | *(empty)* | Optional title/model filters, e.g. `M12,M18` |
 | `RATE_LIMIT_RPS` | `0.5` | Requests per second — see [Being a good citizen](#being-a-good-citizen) |
 | `SNAPSHOT_RETENTION_DAYS` | `90` | How long raw snapshots are kept before pruning |
@@ -271,9 +271,10 @@ deliberately empty, so a fresh clone never scans someone else's neighbourhood.
 | `SLACK_CHANNEL_ID` | *(empty)* | Channel to post to, e.g. `C0123456789` |
 | `CANVAS_ENABLED` | `true` | Live deal-rundown canvas (paid Slack workspaces only) |
 
-`BRANDS` and `BRAND_TOKENS` belong together — setup always writes both. Adding a
-brand by hand without its token makes browse skip it silently. Every setting
-lives in `src/hd/config.py`.
+`BRANDS` and `BRAND_TOKENS` belong together — setup always writes both for
+brand-specific scans. In all-department mode, both remain empty and the scanner
+resolves category facets from the catalog root. Every setting lives in
+`src/hd/config.py`.
 
 ### Slack
 
@@ -378,11 +379,12 @@ cooldown after throttling. `hd health` reports the last run's status alone.
 
 ## How it works
 
-Each run walks the brand's own category facets — the data behind the website's
-left-hand navigation — rather than running keyword searches. Keyword search
-misses clearance structurally: it excludes brand items outside the searched
-category, and the API refuses to page past 720 results, so large sets cannot be
-read to the end.
+Brand-specific runs walk each brand's own category facets. All-department
+runs discover the catalog root's department facets and walk each department
+across brands. Both use the data behind the website's left-hand navigation
+rather than keyword searches. Keyword search misses clearance structurally and
+the API refuses to page past 720 results, so large sets cannot be read to the
+end.
 
 Two tiers:
 
