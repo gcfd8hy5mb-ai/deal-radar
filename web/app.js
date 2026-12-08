@@ -72,6 +72,32 @@ function render(){
  if(!filtered.length)$("results").append(node("p","No observations match these filters."));
  $("more").hidden=filtered.length<=limit;
 }
+let area=read("dr.area.v1",null);
+if(!area||!/^\d{5}$/.test(area.zip)||![10,25,50,100].includes(area.radius))area=null;
+function showArea(){
+ $("zip").value=area?.zip||"";
+ $("radius").value=String(area?.radius||25);
+ $("location-button").textContent=area?area.zip+" · "+area.radius+" miles":"Set shopping area";
+}
+$("toggle-filters").onclick=()=>{
+ const expanded=$("filters").hidden;
+ $("filters").hidden=!expanded;
+ $("toggle-filters").setAttribute("aria-expanded",String(expanded));
+};
+$("location-button").onclick=()=>{view="settings";render();$("zip").focus()};
+$("location-form").onsubmit=e=>{
+ e.preventDefault();
+ const zip=$("zip").value.trim(),radius=Number($("radius").value);
+ if(!/^\d{5}$/.test(zip)||![10,25,50,100].includes(radius)){
+  $("location-status").textContent="Enter a valid five-digit ZIP and supported radius.";return;
+ }
+ area={zip,radius};
+ const persisted=save("dr.area.v1",area);
+ showArea();
+ $("location-status").textContent=persisted?"Shopping area saved on this device.":"Shopping area is temporary; browser storage unavailable.";
+};
+showArea();
+$("search").addEventListener("input",()=>{limit=50;render()});
 $("import").onclick=()=>$("file").click();
 $("file").onchange=async()=>{const f=$("file").files[0];if(!f)return;try{if(f.size>20*1024*1024)throw Error("File exceeds 20 MB.");const imported=validate(JSON.parse(await f.text()));if(imported.source==="synthetic_demo")throw Error("Use the Settings demo button for synthetic data.");chooseData(imported)}catch(e){setStatus("Import rejected: "+e.message)}finally{$("file").value=""}};
 document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;limit=50;render()});
