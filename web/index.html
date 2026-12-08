@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101b22">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Deal Radar</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div><span class="eyebrow">PERSONAL SHOPPING</span><h1>Deal Radar</h1></div><button id="import" class="primary">Import data</button><input type="file" id="file" accept=".json,application/json" hidden></header>
+<main>
+<p id="status" role="status">No price observations imported. Use demo data to explore the app.</p>
+<section id="summary" class="stats" aria-label="Deal summary"></section>
+<nav aria-label="Views"><button data-view="all" aria-pressed="true">All deals</button><button data-view="penny" aria-pressed="false">Penny prices</button><button data-view="saved" aria-pressed="false">Watchlist</button><button data-view="settings" aria-pressed="false">Settings</button></nav>
+<section id="browse">
+<div class="filters"><label>Search<input id="search" type="search" placeholder="Product, brand, UPC or item ID"></label><label>Retailer<select id="retailer"><option value="">All retailers</option></select></label><label>Department / region<select id="category"><option value="">All regions</option></select></label><label>Store<select id="store"><option value="">All stores</option></select></label><label>Maximum price<select id="price"><option value="">Any price</option><option value="100">Under $1</option><option value="500">Under $5</option><option value="1000">Under $10</option><option value="2500">Under $25</option><option value="5000">Under $50</option></select></label><label>Discount<select id="discount"><option value="">Any discount</option><option>50</option><option>75</option><option>90</option><option>95</option></select></label><label class="check"><input type="checkbox" id="stock"> Reported in stock only</label><label class="check"><input type="checkbox" id="clearance"> Clearance only</label></div>
+<div class="results-heading"><h2>Observations</h2><span id="count"></span></div><div id="results" class="results"></div>
+<button id="more" hidden>Show more</button></section>
+<section id="settings" hidden><h2>Settings</h2><p>Imported observations and your watchlist stay in this browser. No account, automatic scan, cloud sync or upload is enabled.</p><button id="demo">Load synthetic demo data</button><button id="clear">Remove local observations</button><p>Prices and stock are observations, not purchase guarantees. Department labels may represent catalog regions rather than entire departments.</p></section>
+</main><footer>Deal Radar · Unaffiliated with retailers</footer><script src="app.js" defer></script>
+</body></html>
