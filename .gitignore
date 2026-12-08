@@ -52,3 +52,6 @@ Thumbs.db
 
 # Stray empty scratch database.
 x.db
+
+# Personal Deal Radar exports
+/private-exports/
