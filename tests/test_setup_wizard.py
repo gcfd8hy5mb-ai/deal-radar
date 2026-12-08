@@ -163,6 +163,16 @@ class TestBuildEnvValues:
         tokens = [e.split(":")[0] for e in vals["BRAND_TOKENS"].split(",")]
         assert names == tokens
 
+    def test_category_only_scope_writes_empty_brand_lists_and_enables_category_mode(self):
+        vals = build_env_values([HADLEY], [], "", category_only=True)
+        assert vals["BRANDS"] == ""
+        assert vals["BRAND_TOKENS"] == ""
+        assert vals["CATEGORY_ONLY_ENABLED"] == "true"
+
+    def test_brand_scope_disables_category_only_mode(self):
+        vals = build_env_values([HADLEY], [FakeBrand("RYOBI", "m5d", 1)], "")
+        assert vals["CATEGORY_ONLY_ENABLED"] == "false"
+
     def test_store_env_value(self):
         assert store_env_value([HADLEY, GREENFIELD]) == "8452,2619"
 
