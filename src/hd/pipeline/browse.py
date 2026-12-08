@@ -1876,9 +1876,11 @@ async def run_browse(
     shelf_fraction = effective_shelf_fraction(settings, now)
     network_lead = network_lead_for_run(settings, tiers, now)
 
-    if not brand_tokens:
-        log.error("No brand tokens configured — browse cannot run")
+    if not brand_tokens and not settings.shelf_category_walk_list:
+        log.error("No brand tokens or shelf categories configured — browse cannot run")
         return summary
+    if not brand_tokens and "shelf" not in tiers:
+        raise ValueError("Category-only browsing requires the shelf tier")
 
     log.info(
         "Browse starting",
