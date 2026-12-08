@@ -556,18 +556,21 @@ async def seed_stores(settings: Settings, stores: list[StoreResult]) -> int:
 
 
 def build_env_values(
-    stores: list[StoreResult], brands: list, filters: str
+    stores: list[StoreResult], brands: list, filters: str,
+    category_only: bool = False,
 ) -> dict[str, str]:
-    """The config these choices imply.
+    """Build a verified brand scope or an all-department category scope.
 
-    BRANDS and BRAND_TOKENS are produced together and never separately — a
-    brand without its token is the silent-empty-scan failure.
+    BRANDS and BRAND_TOKENS are produced together and never separately. In
+    category-only mode both stay empty and the scanner discovers the catalog's
+    own top-level department facets instead.
     """
     return {
         "STORES": store_env_value(stores),
         "BRANDS": ",".join(b.name for b in brands),
         "BRAND_TOKENS": ",".join(b.config_entry for b in brands),
         "PRODUCT_LINE_FILTERS": filters,
+        "CATEGORY_ONLY_ENABLED": str(category_only).lower(),
     }
 
 
@@ -629,11 +632,23 @@ async def run_setup(root: Path | None = None) -> int:
 
     try:
         stores = await _prompt_stores(console, settings)
-        brands = await _prompt_brands(console, settings, stores[0].store_id)
-        if not brands:
-            console.print("[red]No brands configured — nothing would be scanned.[/red]")
-            return 1
-        filters = _prompt_filters(console)
+        console.print("\\n[bold]What should be scanned?[/bold]")
+        console.print(
+            "[dim]All-department mode discovers Home Depot's available categories and "
+            "tracks products across brands. Brand mode narrows scanning to selected brands.[/dim]"
+        )
+        category_only = typer.confirm(
+            "  Scan all available departments across all brands?", default=True
+        )
+        if category_only:
+            brands = []
+            filters = ""
+        else:
+            brands = await _prompt_brands(console, settings, stores[0].store_id)
+            if not brands:
+                console.print("[red]No brands configured — nothing would be scanned.[/red]")
+                return 1
+            filters = _prompt_filters(console)
         slack_values = await _prompt_slack(console)
     except SetupAborted as exc:
         console.print(f"\n[red]Setup stopped: {_e(str(exc))}[/red]")
@@ -647,7 +662,7 @@ async def run_setup(root: Path | None = None) -> int:
         )
         return 130
 
-    values = build_env_values(stores, brands, filters)
+    values = build_env_values(stores, brands, filters, category_only=category_only)
     values.update(slack_values)
     values["DATABASE_URL"] = database_url
     env.set_many(values)
@@ -666,8 +681,11 @@ async def run_setup(root: Path | None = None) -> int:
     console.print("\n[bold]Configured:[/bold]")
     for s in stores:
         console.print(f"  store  {_e(s.label)}")
-    for b in brands:
-        console.print(f"  brand  {_e(b.name)} [dim]({_e(b.token)}, {b.verified_total:,} products)[/dim]")
+    if category_only:
+        console.print("  scope  all available departments, all brands")
+    else:
+        for b in brands:
+            console.print(f"  brand  {_e(b.name)} [dim]({_e(b.token)}, {b.verified_total:,} products)[/dim]")
     if filters:
         console.print(f"  filters {_e(filters)}")
     if slack_values.get("SLACK_CHANNEL_ID"):
