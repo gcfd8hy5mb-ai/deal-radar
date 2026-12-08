@@ -74,10 +74,10 @@ def _need_brand_tokens(settings: Settings) -> None:
     succeeds having scanned nothing — the failure this guard exists to prevent.
     Discovery does not use tokens at all and is deliberately not gated on them.
     """
-    if settings.browse_enabled and not settings.brand_token_list:
+    if settings.browse_enabled and not (settings.brand_token_list or settings.shelf_category_walk_list):
         console.print(
-            "[red]No brand tokens configured.[/red] Browse mode walks only brands with a "
-            "facet token, so this would scan nothing. Run [cyan]hd setup[/cyan] first."
+            "[red]No brand tokens configured.[/red] Configure brand facet tokens or shelf categories; "
+            "otherwise this would scan nothing. Run [cyan]hd setup[/cyan] first."
         )
         raise typer.Exit(1)
 
@@ -245,6 +245,10 @@ def browse(
         [s.strip() for s in stores.split(",") if s.strip()] if stores else settings.store_list
     )
     _need_brand_tokens(settings)
+    if tier not in ("both", "shelf", "network"):
+        raise typer.BadParameter("Expected both, shelf, or network", param_hint="tier")
+    if not settings.brand_token_list and tier == "network":
+        raise typer.BadParameter("Category-only browsing requires the shelf tier", param_hint="tier")
 
     async def _browse():
         from hd.db.base import init_db as _init_tables, close_db
@@ -565,7 +569,9 @@ def run_once(
                 # Daily Deals goes first, ahead of the browse tiers. A daily
                 # deal is valid for one day; shelf clearance persists for days.
                 # The brand gate means this usually spends no API requests at all.
-                run_dd = settings.daily_deals_enabled and (
+                if not settings.brand_token_list and settings.shelf_category_walk_list:
+                    tiers = ("shelf",)
+                run_dd = bool(settings.brand_token_list) and settings.daily_deals_enabled and (
                     not dd_hours or et_hour in dd_hours
                 )
                 if run_dd:
