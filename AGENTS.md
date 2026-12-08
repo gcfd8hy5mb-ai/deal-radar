@@ -6,7 +6,7 @@ This file is the primary context document for coding agents. Read it in full bef
 
 ## What This Project Is
 
-A backend Python CLI tool that monitors the brands you configure at the Home Depot stores you configure for clearance events, price drops, and inventory changes. It works by replicating the internal GraphQL API calls that homedepot.com makes in the browser.
+A personal-use Python CLI scanner for configured Home Depot stores. It can monitor selected brands or, in category-only mode, discover top-level catalog departments and scan all brands within those departments for clearance, price and inventory changes. It uses the retailer's catalog facets and preserves the published rate limits and refusal handling.
 
 This is a **personal-use, self-hosted tool** with no user-facing UI in v1.
 
@@ -67,7 +67,7 @@ These rules bind the project as published. An operator running a private, local 
 ```
 CLI (cli.py / typer)
   └── Pipeline orchestration
-        ├── browse.py         → facet-driven brand browse → upserts products + appends store_snapshots (default)
+        ├── browse.py         → facet-driven brand or all-department category browse → upserts products + appends store_snapshots (default)
         ├── discovery.py      → calls GraphQL API → upserts products table (legacy keyword mode)
         ├── snapshot.py       → calls GraphQL API → appends store_snapshots (legacy keyword mode)
         ├── diff.py           → reads snapshots → produces Alert objects
