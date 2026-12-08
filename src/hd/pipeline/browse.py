@@ -1851,6 +1851,133 @@ async def run_network_lead(
     return outcome
 
 
+async def _run_category_only_tier(
+    client: HDClient,
+    settings: Settings,
+    summary: BrowseSummary,
+    run_id: int | None,
+    store_id: str,
+    seen: set[str],
+    cursors: dict[str, int],
+    tier: str,
+) -> None:
+    """Discover and rotate the store's top-level categories across all brands."""
+    if tier not in ("shelf", "network"):
+        raise ValueError(f"Unsupported category-only tier: {tier}")
+    storefilter = "IN_STORE" if tier == "shelf" else "ALL"
+    if client.is_throttled or budget_spent(client, settings):
+        if client.is_throttled:
+            summary.aborted = True
+        log.info("Category-only tier deferred before root discovery",
+                 store_id=store_id, tier=tier, requests_used=client.request_count)
+        return
+
+    _, dimensions, _ = await fetch_facets(
+        client, settings, settings.root_nav_param, store_id, storefilter,
+        page_size=1,
+    )
+    if client.is_throttled:
+        summary.aborted = True
+        return
+
+    categories = sorted(
+        (ref for ref in dimensions.get(CATEGORY_DIMENSION, [])
+         if ref.get("token") and int(ref.get("count") or 0) > 0),
+        key=lambda ref: (ref.get("label") or ref["token"]).casefold(),
+    )
+    if not categories:
+        log.warning("Category-only tier: catalog root returned no usable department facets",
+                    store_id=store_id, tier=tier, storefilter=storefilter)
+        return
+
+    if tier == "shelf":
+        fraction = min(1.0, max(0.01, settings.browse_shelf_fraction))
+        per_run = len(categories) if fraction >= 1.0 or len(categories) <= 1 else max(
+            1, math.ceil(len(categories) * fraction)
+        )
+    else:
+        per_run = min(len(categories), max(1, settings.browse_network_categories_per_run))
+
+    key = f"category-only|{tier}|{store_id}|{settings.root_nav_param}"
+    start = cursors.get(key, 0) % len(categories)
+    picked = [categories[(start + offset) % len(categories)]
+              for offset in range(min(per_run, len(categories)))]
+    completed = 0
+    log.info("Category-only tier categories selected",
+             store_id=store_id, tier=tier, storefilter=storefilter,
+             total_categories=len(categories),
+             selected=[ref.get("label") or ref["token"] for ref in picked],
+             rotation_skipped=len(categories) - len(picked))
+
+    for position, ref in enumerate(picked):
+        if client.is_throttled:
+            summary.aborted = True
+            summary.deferred_categories += len(picked) - position
+            break
+        if budget_spent(client, settings):
+            summary.deferred_categories += len(picked) - position
+            break
+
+        token = ref["token"]
+        label = ref.get("label") or token
+        nav = build_nav(settings.root_nav_param, token)
+        count = int(ref.get("count") or 0)
+        if count <= reachable_cap(settings):
+            walks = await resolve_walks(
+                client, settings, nav, label, store_id, storefilter,
+                total=count, dimensions={},
+            )
+        else:
+            walks = await resolve_walks(client, settings, nav, label, store_id, storefilter)
+
+        if client.is_throttled:
+            summary.aborted = True
+            summary.deferred_categories += len(picked) - position
+            break
+        if not walks:
+            log.warning("Category-only category could not be planned; leaving cursor here",
+                        store_id=store_id, tier=tier, label=label)
+            summary.deferred_categories += len(picked) - position
+            break
+
+        for walk in walks:
+            walk.all_brands = True
+
+        category_finished = True
+        for walk_index, walk in enumerate(walks):
+            if client.is_throttled:
+                summary.aborted = True
+                summary.deferred_walks += len(walks) - walk_index
+                category_finished = False
+                break
+            if not admits(client, settings, walk):
+                log.info("Category-only walk deferred — run cannot afford to finish it",
+                         label=walk.label, tier=storefilter,
+                         estimate=walk_cost_estimate(walk, settings),
+                         used=client.request_count, ceiling=admission_ceiling(settings))
+                summary.deferred_walks += len(walks) - walk_index
+                category_finished = False
+                break
+            await _capture_walk(
+                client, settings, summary, run_id, walk, store_id,
+                storefilter, seen, [],
+            )
+            if client.is_throttled:
+                summary.aborted = True
+                category_finished = False
+                summary.deferred_walks += len(walks) - walk_index - 1
+                break
+
+        if not category_finished:
+            summary.deferred_categories += len(picked) - position - 1
+            break
+        completed += 1
+
+    # Advance only over categories whose walks were attempted. A deferred
+    # category stays at the head of the next run rather than being skipped.
+    cursors[key] = (start + completed) % len(categories)
+
+
 async def run_browse(
     settings: Settings,
     store_ids: list[str] | None = None,
@@ -1876,11 +2003,11 @@ async def run_browse(
     shelf_fraction = effective_shelf_fraction(settings, now)
     network_lead = network_lead_for_run(settings, tiers, now)
 
-    if not brand_tokens and not settings.shelf_category_walk_list:
-        log.error("No brand tokens or shelf categories configured — browse cannot run")
+    if not brand_tokens and not settings.category_only_enabled and not settings.shelf_category_walk_list:
+        log.error("No brand tokens or category-only scope configured — browse cannot run")
         return summary
-    if not brand_tokens and "shelf" not in tiers:
-        raise ValueError("Category-only browsing requires the shelf tier")
+    if not brand_tokens and "shelf" not in tiers and not settings.category_only_enabled:
+        raise ValueError("Manual category-only browsing requires the shelf tier")
 
     log.info(
         "Browse starting",
@@ -1892,6 +2019,13 @@ async def run_browse(
     run_id = await _record_run_start(settings, tiers)
 
     try:
+        if "shelf" in tiers and not brand_tokens and settings.category_only_enabled:
+            for store_id in store_ids:
+                await _run_category_only_tier(
+                    client, settings, summary, run_id, store_id,
+                    seen_by_store[store_id], cursors, "shelf",
+                )
+
         if "shelf" in tiers:
             for store_id in store_ids:
                 # Rotate which brand goes FIRST, one step per run.
@@ -2096,7 +2230,14 @@ async def run_browse(
                     rotation_skipped=summary.skipped_walks or None,
                 )
 
-        if "network" in tiers and not client.is_throttled:
+        if "network" in tiers and not client.is_throttled and not brand_tokens and settings.category_only_enabled:
+            for store_id in store_ids:
+                await _run_category_only_tier(
+                    client, settings, summary, run_id, store_id,
+                    seen_by_store[store_id], cursors, "network",
+                )
+
+        if "network" in tiers and not client.is_throttled and brand_tokens:
             per_run = max(1, settings.browse_network_categories_per_run)
             for store_id in store_ids:
                 observed_totals, recently_done, recent_axis, recorded_children = await coverage_memory(
