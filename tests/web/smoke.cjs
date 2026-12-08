@@ -11,7 +11,7 @@ for(const engine of [chromium,webkit]){
  await page.goto("http://127.0.0.1:8765/");
  await page.getByRole("button",{name:"Settings",exact:true}).click();
  await page.getByRole("button",{name:"Load synthetic demo data"}).click();
- await page.getByText("SYNTHETIC DEMO",{exact:false}).waitFor();
+ await page.locator("#status").filter({hasText:"SYNTHETIC DEMO"}).waitFor();
  assert.equal(await page.locator("article").count(),3);
  await page.getByRole("button",{name:"Penny prices",exact:true}).click();
  assert.equal(await page.locator("article").count(),1);
