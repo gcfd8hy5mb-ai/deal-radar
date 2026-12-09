@@ -19,13 +19,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: e3a1341acfceb3ac21ee2102ce923a37c64e7c8c
+          ref: 43abae24ed3dde743ae653f38b2512735fd47191
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned scanner dependencies
+        run: npm install --no-save --package-lock=false --ignore-scripts @zxing/browser@0.1.5 @zxing/library@0.21.3
       - name: Stage only approved public application assets
         run: |
           mkdir -p public
           for f in index.html style.css app.js manifest.webmanifest icon.svg sw.js; do
             cp "web/$f" "public/$f"
           done
+          cp node_modules/@zxing/browser/umd/zxing-browser.min.js public/zxing-browser.min.js
+          cp node_modules/@zxing/browser/LICENSE public/ZXing-Browser-LICENSE.txt
+          cp node_modules/@zxing/library/LICENSE public/ZXing-Library-LICENSE.txt
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
