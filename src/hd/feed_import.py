@@ -8,6 +8,7 @@ import csv
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 import json
+import re
 from pathlib import Path
 
 from hd.deal_classification import classify
@@ -84,9 +85,14 @@ def normalize(row, provider, now):
         "source_provider": provider,
         "coverage_status": "unknown",
     }
-    for field in ("brand", "upc", "model_number", "store_name", "catalog_region"):
+    for field in ("brand", "upc", "model_number", "store_name", "catalog_region", "aisle", "bay", "promotion_type"):
         value = row.get(field)
         result[field] = value.strip() if isinstance(value, str) and value.strip() else None
+    if result["promotion_type"]:
+        result["promotion_type"] = result["promotion_type"].lower().replace("-", "_").replace(" ", "_")
+    image = row.get("image_data")
+    if isinstance(image, str) and len(image) <= 350000 and re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}", image):
+        result["image_data"] = image
     result["classification"] = classify(result)
     return result
 
