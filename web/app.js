@@ -66,6 +66,15 @@ function render(){
  card.append(node("span",label,"tag"),node("h3",r.title),node("div",money(r.price_cents),"price"));
  if(Number.isInteger(r.discount_percent)&&observed(r))card.append(node("p",r.discount_percent+"% below reported original price"));
  card.append(node("p",[r.brand,r.store_name||r.store_id,r.catalog_region].filter(Boolean).join(" · ")),node("p",r.in_stock===true?"Reported in stock":r.in_stock===false?"Reported out of stock":"Stock unknown"),node("p","Observed: "+(Number.isFinite(Date.parse(r.observed_at))?new Date(r.observed_at).toLocaleString():"Unknown")));
+ if(validPrice(r.previous_price_cents)&&validPrice(r.price_cents)){
+  const change=r.price_cents-r.previous_price_cents;
+  const comparison=node("p",change===0?"Unchanged from previous observation":(change<0?"Price decreased by ":"Price increased by ")+money(Math.abs(change)),"price-change");
+  card.append(comparison,node("p","Previous observed price: "+money(r.previous_price_cents)));
+ }
+ if(r.history&&validPrice(r.history.low_cents)&&validPrice(r.history.high_cents)){
+  card.append(node("p","Recorded range: "+money(r.history.low_cents)+" – "+money(r.history.high_cents),"price-history"));
+ }
+ if(typeof r.source_provider==="string"&&r.source_provider.trim())card.append(node("p","Reported source: "+r.source_provider));
  const b=node("button",saved.has(key(r))?"Remove from watchlist":"Add to watchlist");
  b.addEventListener("click",()=>{if(saved.has(key(r)))saved.delete(key(r));else saved.add(key(r));const ok=save("dr.saved.v1",[...saved]);render();if(!ok)setStatus($("status").textContent+" Watchlist could not be persisted.")});card.append(b);$("results").append(card);
  }
