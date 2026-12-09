@@ -9,6 +9,7 @@ for(const engine of [chromium,webkit]){
  page.on("pageerror",e=>errors.push(e.message));
  page.on("request",r=>{if(!r.url().startsWith("http://127.0.0.1:8765/"))external.push(r.url())});
  await page.goto("http://127.0.0.1:8765/");
+ assert.equal(await page.evaluate(()=>typeof window.ZXingBrowser?.BrowserMultiFormatOneDReader),"function");
  await page.getByRole("button",{name:"Settings",exact:true}).click();
  await page.getByRole("button",{name:"Load synthetic demo data"}).click();
  await page.locator("#status").filter({hasText:"SYNTHETIC DEMO"}).waitFor();
