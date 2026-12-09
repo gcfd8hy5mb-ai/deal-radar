@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 43abae24ed3dde743ae653f38b2512735fd47191
+          ref: 9c3f0e92c638b74f8f1a400fdc6efaba3bfa7aff
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
