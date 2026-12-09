@@ -67,12 +67,34 @@ for(const engine of [chromium,webkit]){
  await page.locator("#barcode").fill("036000291453");
  await page.getByRole("button",{name:"Look up barcode"}).click();
  assert.equal(await page.locator("#barcode-results article").count(),0);
+ await page.getByRole("button",{name:"Identify product online"}).click();
+ await page.locator("#identify-status").getByText("Scan or enter a valid barcode first.",{exact:true}).waitFor();
+ let requests=0;
+ await page.route("https://api.upcitemdb.com/prod/trial/lookup?*",async route=>{
+  requests++;
+  assert.equal(new URL(route.request().url()).searchParams.get("upc"),"036000291452");
+  await route.fulfill({status:200,headers:{"access-control-allow-origin":"*"},contentType:"application/json",body:JSON.stringify({items:[
+   {upc:"036000291452",title:"Fixture online identity",brand:"Fixture",offers:[{price:0.01}]},
+   {upc:"012345678905",title:"Wrong barcode"}
+  ]})});
+ });
+ await page.locator("#barcode").fill("036000291452");
+ await page.getByRole("button",{name:"Identify product online"}).click();
+ await page.locator("#identify-results").getByText("Fixture online identity",{exact:true}).waitFor();
+ assert.equal(await page.locator("#identify-results article").count(),1);
+ assert.equal(await page.locator("#identify-results").getByText("$0.01",{exact:false}).count(),0);
+ assert.equal(requests,1);
+ await page.getByRole("button",{name:"Identify product online"}).click();
+ await page.locator("#identify-status").getByText("Please allow at least 10 seconds between online lookups.",{exact:true}).waitFor();
+ assert.equal(requests,1);
+ await page.locator("#barcode").fill("012345678905");
+ assert.equal(await page.locator("#identify-results article").count(),0);
  await page.getByRole("button",{name:"Clearance",exact:true}).click();
  await page.locator("#file").setInputFiles({name:"invalid.json",mimeType:"application/json",buffer:Buffer.from("{}")});
  await page.getByText("Import rejected:",{exact:false}).waitFor();
  assert.equal(await page.locator("article").count(),1);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+ assert.deepEqual(errors,[]);assert.equal(external.length,1);assert.equal(new URL(external[0]).origin,"https://api.upcitemdb.com");
  console.log(engine.name()+" mobile smoke passed");
  }finally{await browser.close()}
 }
