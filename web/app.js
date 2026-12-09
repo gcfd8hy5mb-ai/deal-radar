@@ -111,7 +111,13 @@ function renderHunt(){
  eligible.sort((a,b)=>String(a.catalog_region||"").localeCompare(String(b.catalog_region||""))||(!aisle(a)?1:0)-(!aisle(b)?1:0)||aisle(a).localeCompare(aisle(b),undefined,{numeric:true})||(b.discount_percent||0)-(a.discount_percent||0)||a.price_cents-b.price_cents);
  $("hunt-status").textContent=!select.value?"Choose a store from imported observations.":eligible.length+" qualifying recorded items. Verify prices and stock in store.";
  for(const r of eligible.slice(0,huntLimit)){
-  const card=node("article");card.append(node("h3",r.title),node("p",r.catalog_region||"Department unknown"),node("p",aisle(r)?"Aisle "+aisle(r)+(typeof r.bay==="string"||typeof r.bay==="number"?" · Bay "+r.bay:""):"Aisle / bay unknown"),node("div",money(r.price_cents),"price"));
+  const card=node("article");
+  // Only display locally supplied, bounded raster photos; never fetch arbitrary
+  // third-party URLs on store selection or transmit shopping activity.
+  if(typeof r.image_data==="string"&&r.image_data.length<=350000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(r.image_data)){
+   const img=node("img",undefined,"product-photo");img.alt="Supplied product photo";img.loading="lazy";img.decoding="async";img.src=r.image_data;img.onerror=()=>img.remove();card.append(img);
+  }
+  card.append(node("h3",r.title),node("p",r.catalog_region||"Department unknown"),node("p",aisle(r)?"Aisle "+aisle(r)+(typeof r.bay==="string"||typeof r.bay==="number"?" · Bay "+r.bay:""):"Aisle / bay unknown"),node("div",money(r.price_cents),"price"));
   if(validPrice(r.original_price_cents))card.append(node("p","Reported original: "+money(r.original_price_cents)));
   if(Number.isInteger(r.discount_percent))card.append(node("p",r.discount_percent+"% below reported original price"));
   card.append(node("p",r.in_stock===true?"Reported in stock":r.in_stock===false?"Reported out of stock":"Stock unknown"),node("p","Item: "+r.item_id+(r.upc?" · UPC: "+r.upc:"")),node("p","Observed: "+new Date(r.observed_at).toLocaleString()),node("p","Reported source: "+(r.source_provider||"Unspecified")));
