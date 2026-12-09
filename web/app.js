@@ -7,7 +7,7 @@ const fresh=r=>r.stale===false&&Number.isFinite(Date.parse(r.observed_at))&&Date
 const observed=r=>fresh(r)&&r.price_evidence==="observed"&&validPrice(r.price_cents);
 const penny=r=>observed(r)&&r.price_cents===1;
 const ordinary=r=>["sale","weekly_sale","special_buy","coupon"].includes(String(r.promotion_type||"").toLowerCase());
-const extreme=r=>observed(r)&&!ordinary(r)&&(penny(r)||(r.clearance_observed===true&&(r.price_cents<500||(Number.isInteger(r.discount_percent)&&r.discount_percent>=75))));
+const extreme=(r,threshold=80)=>observed(r)&&!ordinary(r)&&(penny(r)||(r.clearance_observed===true&&(r.price_cents<500||(Number.isInteger(r.discount_percent)&&r.discount_percent>=threshold))));
 const review=r=>observed(r)&&!ordinary(r)&&!extreme(r)&&r.clearance_observed!==true&&Number.isInteger(r.discount_percent)&&r.discount_percent>=90;
 const pennyDeal=r=>penny(r)&&!ordinary(r);
 const read=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}};
@@ -49,11 +49,11 @@ function render(){
  $("summary").replaceChildren();
  for(const [n,label] of [[rows.filter(pennyDeal).length,"Penny prices"],[rows.filter(r=>extreme(r)&&r.price_cents<100).length,"Under $1"],[rows.filter(r=>extreme(r)&&r.price_cents<500).length,"Under $5"],[rows.filter(r=>extreme(r)&&r.discount_percent>=90).length,"90%+ off"]]){
  const el=node("div",undefined,"stat");el.append(node("strong",String(n)),node("span",label));$("summary").append(el)}
- $("browse").hidden=view==="settings";$("settings").hidden=view!=="settings";
+ $("browse").hidden=view==="settings"||view==="scan";$("settings").hidden=view!=="settings";$("scan").hidden=view!=="scan";if(view!=="scan")stopCamera();else lookupBarcode();
  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
  const q=$("search").value.trim().toLowerCase(),ret=$("retailer").value,cat=$("category").value,store=$("store").value;
  const filtered=rows.filter(r=>{
- if(view==="all"&&!extreme(r)&&!($("review").checked&&review(r)))return false;
+ if(view==="all"&&!extreme(r,$("quick").value==="75pct"?75:80)&&!($("review").checked&&review(r)))return false;
  if(view==="penny"&&!pennyDeal(r))return false;
  if(view==="all"&&$("quick").value==="100"&&(!extreme(r)||r.price_cents>=100))return false;
  if(view==="all"&&$("quick").value==="500"&&(!extreme(r)||r.price_cents>=500))return false;
@@ -114,6 +114,51 @@ $("location-form").onsubmit=e=>{
  showArea();
  $("location-status").textContent=persisted?"Shopping area saved on this device.":"Shopping area is temporary; browser storage unavailable.";
 };
+let cameraStream=null,cameraGeneration=0;
+function barcodeKey(value){
+ const s=String(value??"").trim();
+ if(!/^(?:\d{8}|\d{12,14})$/.test(s))return null;
+ let sum=0;for(let i=s.length-2,w=3;i>=0;i--,w=4-w)sum+=Number(s[i])*w;
+ return (10-sum%10)%10===Number(s.at(-1))?s.padStart(14,"0"):null;
+}
+function lookupBarcode(){
+ const input=$("barcode").value.trim(),code=barcodeKey(input),out=$("barcode-results");
+ out.replaceChildren();
+ if(!input){$("barcode-status").textContent="Enter or scan a UPC or EAN barcode.";return}
+ if(!code){$("barcode-status").textContent="Invalid UPC/EAN digits or checksum.";return}
+ const matches=(data?.records||[]).filter(r=>barcodeKey(r.upc)===code).sort((a,b)=>Number(observed(b))-Number(observed(a))||(a.price_cents??Infinity)-(b.price_cents??Infinity));
+ $("barcode-status").textContent=matches.length?matches.length+" recorded store matches. No live lookup performed.":"No matching imported product. This does not establish its current price.";
+ for(const r of matches.slice(0,100)){
+  const card=node("article");card.append(node("h3",r.title),node("p",r.retailer+" · "+(r.store_name||r.store_id)+" · Store "+r.store_id),node("p","UPC: "+r.upc+" · Item: "+r.item_id),node("div",money(r.price_cents),"price"),node("p",observed(r)?"Recent recorded price — checkout unverified":"Stale or unknown price — verify with retailer"),node("p","Observed: "+(Number.isFinite(Date.parse(r.observed_at))?new Date(r.observed_at).toLocaleString():"Unknown")),node("p","Reported source: "+(r.source_provider||"Unspecified")),node("p",r.in_stock===true?"Reported in stock":r.in_stock===false?"Reported out of stock":"Stock unknown"));
+  if(observed(r)&&Number.isInteger(r.discount_percent))card.append(node("p",r.discount_percent+"% below reported original price"));
+  if(validPrice(r.previous_price_cents))card.append(node("p","Previous recorded price: "+money(r.previous_price_cents)));
+  out.append(card);
+ }
+ if(matches.length>100)out.append(node("p","Showing first 100 matches."));
+}
+function stopCamera(){
+ cameraGeneration++;
+ if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());
+ cameraStream=null;$("camera-preview").srcObject=null;$("camera-preview").hidden=true;$("camera-stop").hidden=true;$("camera-start").disabled=false;
+}
+$("barcode-form").onsubmit=e=>{e.preventDefault();lookupBarcode()};
+$("camera-stop").onclick=stopCamera;
+$("camera-start").onclick=async()=>{
+ if(!("BarcodeDetector" in window)||!navigator.mediaDevices?.getUserMedia){$("barcode-status").textContent="Camera barcode recognition is unavailable in this browser. Enter the barcode digits instead.";return}
+ const generation=++cameraGeneration;$("camera-start").disabled=true;$("camera-stop").hidden=false;
+ try{
+  const formats=(await BarcodeDetector.getSupportedFormats()).filter(f=>["ean_13","ean_8","upc_a","upc_e"].includes(f));
+  if(!formats.length)throw Error("No supported UPC/EAN camera formats");
+  const detector=new BarcodeDetector({formats});
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+  if(generation!==cameraGeneration){stream.getTracks().forEach(t=>t.stop());return}
+  cameraStream=stream;const video=$("camera-preview");video.srcObject=stream;video.hidden=false;await video.play();
+  const tick=async()=>{if(generation!==cameraGeneration)return;try{const results=await detector.detect(video);if(generation!==cameraGeneration)return;const hit=results.find(x=>barcodeKey(x.rawValue));if(hit){$("barcode").value=hit.rawValue;stopCamera();lookupBarcode();return}}catch{if(generation===cameraGeneration){stopCamera();$("barcode-status").textContent="Camera recognition failed. Enter barcode digits."}return}requestAnimationFrame(tick)};
+  requestAnimationFrame(tick);
+ }catch{if(generation===cameraGeneration){stopCamera();$("barcode-status").textContent="Camera unavailable. Enter barcode digits instead."}}
+};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCamera()});
+window.addEventListener("pagehide",stopCamera);
 showArea();
 $("search").addEventListener("input",()=>{limit=50;render()});
 $("import").onclick=()=>$("file").click();
@@ -121,7 +166,7 @@ $("file").onchange=async()=>{const f=$("file").files[0];if(!f)return;try{if(f.si
 document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;limit=50;render()});
 document.querySelectorAll(".filters input,.filters select,#quick").forEach(el=>el.addEventListener("input",()=>{limit=50;render()}));
 $("more").onclick=()=>{limit+=50;render()};
-$("demo").onclick=()=>{if(data?.source==="local_observations"&&!confirm("Replace local imported observations with synthetic demo data?"))return;const now=new Date().toISOString();chooseData({schema_version:1,source:"synthetic_demo",records:[["Demo garden planter",1200,75,"Garden"],["Demo desk lamp",1,99,"Lighting"],["Demo kitchen shelf",499,90,"Storage"]].map(([title,price,discount,region],i)=>({retailer:"demo",store_id:"DEMO",store_name:"Synthetic sample store",item_id:"sample-"+i,title,brand:"Demo",currency:"USD",price_cents:price,discount_percent:discount,catalog_region:region,stale:false,price_evidence:"observed",observed_at:now,in_stock:true,clearance_observed:true,classification:{priority:price===1?100:discount}}))});view="all";render()};
+$("demo").onclick=()=>{if(data?.source==="local_observations"&&!confirm("Replace local imported observations with synthetic demo data?"))return;const now=new Date().toISOString();chooseData({schema_version:1,source:"synthetic_demo",records:[["Demo garden planter",1200,80,"Garden"],["Demo desk lamp",1,99,"Lighting"],["Demo kitchen shelf",499,90,"Storage"]].map(([title,price,discount,region],i)=>({retailer:"demo",store_id:"DEMO",store_name:"Synthetic sample store",item_id:"sample-"+i,title,brand:"Demo",currency:"USD",price_cents:price,discount_percent:discount,catalog_region:region,stale:false,price_evidence:"observed",observed_at:now,in_stock:true,clearance_observed:true,classification:{priority:price===1?100:discount}}))});view="all";render()};
 $("clear").onclick=()=>{if(confirm("Remove imported observations from this browser?")){data=null;localStorage.removeItem("dr.data.v1");optionList("retailer","retailer","retailer");optionList("category","catalog_region","catalog_region");optionList("store","store_id","store_name");render()}};
 optionList("retailer","retailer","retailer");optionList("category","catalog_region","catalog_region");optionList("store","store_id","store_name");render();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
