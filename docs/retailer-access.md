@@ -30,3 +30,15 @@ No paid subscriptions or automated live scans are authorized by this document.
 5. Keep credentials out of public Pages assets.
 6. Verify cost and limits before enabling recurring calls.
 7. Demonstrate real store-specific clearance results before claiming live coverage.
+
+## Endless — reviewed December 9, 2026
+- Official agent documentation: https://endless.page/ai-agents/
+- Tools and current introductory credits: https://endless.page/tools/
+- Terms: https://endless.page/terms/
+- Documented read-only MCP endpoint: https://endless.page/mcp
+- Advertised 500 introductory credits, 3 per clearance search, up to 12 results per search, one retailer per search. Not a recurring free allowance.
+- Terms prohibit scraping, copying or redistributing data. Do not automate public Markdown pages or persist provider results without confirming permitted use. Documented interactive agent lookups are distinct from a persistent application feed.
+- Status: candidate for interactive verification only. No account, credential, live integration or confirmed sample. Public Markdown sample could not be retrieved by the review tool.
+
+## Scope correction
+Store locator development is discontinued at the owner's request. Existing exact-store selection is retained; no geographic directory or location search UI should be added. Prioritize product-level clearance discovery, not store discovery.
