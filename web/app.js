@@ -49,7 +49,7 @@ function render(){
  $("summary").replaceChildren();
  for(const [n,label] of [[rows.filter(pennyDeal).length,"Penny prices"],[rows.filter(r=>extreme(r)&&r.price_cents<100).length,"Under $1"],[rows.filter(r=>extreme(r)&&r.price_cents<500).length,"Under $5"],[rows.filter(r=>extreme(r)&&r.discount_percent>=90).length,"90%+ off"]]){
  const el=node("div",undefined,"stat");el.append(node("strong",String(n)),node("span",label));$("summary").append(el)}
- $("browse").hidden=view==="settings"||view==="scan";$("settings").hidden=view!=="settings";$("scan").hidden=view!=="scan";if(view!=="scan")stopCamera();else lookupBarcode();
+ $("browse").hidden=view==="settings"||view==="scan"||view==="hunt";$("hunt").hidden=view!=="hunt";if(view==="hunt")renderHunt();$("settings").hidden=view!=="settings";$("scan").hidden=view!=="scan";if(view!=="scan")stopCamera();else lookupBarcode();
  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
  const q=$("search").value.trim().toLowerCase(),ret=$("retailer").value,cat=$("category").value,store=$("store").value;
  const filtered=rows.filter(r=>{
@@ -90,6 +90,43 @@ function render(){
  if(!filtered.length)$("results").append(node("p","No qualifying extreme clearance observations match these filters."));
  $("more").hidden=filtered.length<=limit;
 }
+const huntStates=["Looking","Found","Purchased","Unavailable"];
+let huntStore=read("dr.hunt.store.v1","");
+const huntSaved=read("dr.hunt.items.v1",[]);
+let huntItems=new Map(Array.isArray(huntSaved)?huntSaved.filter(v=>Array.isArray(v)&&v.length===2&&typeof v[0]==="string"&&huntStates.includes(v[1])):[]);
+let huntLimit=50;
+const huntStoreKey=r=>JSON.stringify([r.retailer,r.store_id]);
+function renderHunt(){
+ const rows=data?.records||[],stores=new Map(),select=$("hunt-store");
+ for(const r of rows)stores.set(huntStoreKey(r),r.retailer+" · "+(r.store_name||r.store_id)+" · #"+r.store_id);
+ select.replaceChildren(new Option("Choose a store",""));
+ for(const [id,label] of [...stores].sort((a,b)=>a[1].localeCompare(b[1])))select.add(new Option(label,id));
+ if(stores.has(huntStore))select.value=huntStore;
+ const threshold=Number($("hunt-threshold").value),out=$("hunt-results");
+ out.replaceChildren();
+ const stateKey=r=>JSON.stringify([data?.source,key(r)]);
+ const state=r=>huntItems.get(stateKey(r))||"Looking";
+ const eligible=rows.filter(r=>select.value&&huntStoreKey(r)===select.value&&extreme(r,threshold)&&(threshold===80||r.discount_percent>=threshold)&&(!$("hunt-stock").checked||r.in_stock===true)&&(!$("hunt-pending").checked||!["Purchased","Unavailable"].includes(state(r))));
+ const aisle=r=>typeof r.aisle==="string"||typeof r.aisle==="number"?String(r.aisle):"";
+ eligible.sort((a,b)=>String(a.catalog_region||"").localeCompare(String(b.catalog_region||""))||(!aisle(a)?1:0)-(!aisle(b)?1:0)||aisle(a).localeCompare(aisle(b),undefined,{numeric:true})||(b.discount_percent||0)-(a.discount_percent||0)||a.price_cents-b.price_cents);
+ $("hunt-status").textContent=!select.value?"Choose a store from imported observations.":eligible.length+" qualifying recorded items. Verify prices and stock in store.";
+ for(const r of eligible.slice(0,huntLimit)){
+  const card=node("article");card.append(node("h3",r.title),node("p",r.catalog_region||"Department unknown"),node("p",aisle(r)?"Aisle "+aisle(r)+(typeof r.bay==="string"||typeof r.bay==="number"?" · Bay "+r.bay:""):"Aisle / bay unknown"),node("div",money(r.price_cents),"price"));
+  if(validPrice(r.original_price_cents))card.append(node("p","Reported original: "+money(r.original_price_cents)));
+  if(Number.isInteger(r.discount_percent))card.append(node("p",r.discount_percent+"% below reported original price"));
+  card.append(node("p",r.in_stock===true?"Reported in stock":r.in_stock===false?"Reported out of stock":"Stock unknown"),node("p","Item: "+r.item_id+(r.upc?" · UPC: "+r.upc:"")),node("p","Observed: "+new Date(r.observed_at).toLocaleString()),node("p","Reported source: "+(r.source_provider||"Unspecified")));
+  const label=node("label","Hunt status"),choice=node("select");
+  choice.setAttribute("aria-label","Hunt status for "+r.title);
+  for(const v of huntStates)choice.add(new Option(v,v));choice.value=state(r);
+  choice.onchange=()=>{huntItems.set(stateKey(r),choice.value);const ok=save("dr.hunt.items.v1",[...huntItems]);renderHunt();if(!ok)$("hunt-status").textContent+=" Checklist changes are temporary."};
+  label.append(choice);card.append(label);out.append(card);
+ }
+ $("hunt-more").hidden=eligible.length<=huntLimit;
+}
+$("hunt-store").onchange=()=>{huntStore=$("hunt-store").value;save("dr.hunt.store.v1",huntStore);huntLimit=50;renderHunt()};
+for(const id of ["hunt-threshold","hunt-stock","hunt-pending"])$(id).onchange=()=>{huntLimit=50;renderHunt()};
+$("hunt-more").onclick=()=>{huntLimit+=50;renderHunt()};
+$("hunt-scan").onclick=()=>{view="scan";render()};
 let area=read("dr.area.v1",null);
 if(!area||!/^\d{5}$/.test(area.zip)||![10,25,50,100].includes(area.radius))area=null;
 function showArea(){
