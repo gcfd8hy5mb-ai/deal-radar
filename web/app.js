@@ -142,6 +142,36 @@ function stopCamera(){
  if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());
  cameraStream=null;$("camera-preview").srcObject=null;$("camera-preview").hidden=true;$("camera-stop").hidden=true;$("camera-start").disabled=false;
 }
+let identifyBusy=false,identifyLast=0;
+$("identify-product").onclick=async()=>{
+ const raw=$("barcode").value.trim(),status=$("identify-status"),out=$("identify-results");
+ if(identifyBusy)return;
+ out.replaceChildren();
+ if(!barcodeKey(raw)){status.textContent="Scan or enter a valid barcode first.";return}
+ if(Date.now()-identifyLast<10000){status.textContent="Please allow at least 10 seconds between online lookups.";return}
+ identifyBusy=true;identifyLast=Date.now();$("identify-product").disabled=true;
+ status.textContent="Checking UPCitemdb product identity…";
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+ try{
+  const url=new URL("https://api.upcitemdb.com/prod/trial/lookup");url.searchParams.set("upc",raw);
+  const response=await fetch(url,{signal:controller.signal,credentials:"omit",referrerPolicy:"no-referrer"});
+  if(response.status===429){status.textContent="Provider request limit reached. Try again later.";return}
+  if(response.status===404){status.textContent="No product found by UPCitemdb.";return}
+  if(!response.ok)throw Error("Provider unavailable");
+  const result=await response.json();
+  if($("barcode").value.trim()!==raw){status.textContent="Barcode changed. Look up the new barcode separately.";return}
+  const items=Array.isArray(result.items)?result.items.filter(item=>item&&[item.upc,item.ean,item.gtin].some(code=>barcodeKey(code)===barcodeKey(raw))):[];
+  if(!items.length){status.textContent="No exact barcode match returned.";return}
+  status.textContent="UPCitemdb product identity only — local clearance price unknown.";
+  for(const item of items.slice(0,5)){
+   const card=node("article");
+   card.append(node("h3",String(item.title||"Unnamed product").slice(0,500)),node("p","Brand: "+String(item.brand||"Unknown").slice(0,200)),node("p","Barcode: "+raw),node("p","Source: UPCitemdb · Not a local price observation"));out.append(card);
+  }
+ }catch{status.textContent="Online identification unavailable (connection, browser access or provider issue). Use the provider website instead.";
+  const link=node("a","Open UPCitemdb product lookup");link.href="https://www.upcitemdb.com/upc/"+encodeURIComponent(raw);link.target="_blank";link.rel="noopener noreferrer";out.append(link);
+ }finally{clearTimeout(timer);identifyBusy=false;$("identify-product").disabled=false}
+};
+$("barcode").addEventListener("input",()=>{$("identify-results").replaceChildren();$("identify-status").textContent=""});
 $("barcode-form").onsubmit=e=>{e.preventDefault();lookupBarcode()};
 $("camera-stop").onclick=stopCamera;
 $("camera-start").onclick=async()=>{
