@@ -7,3 +7,6 @@ header,main,footer{padding-left:14px;padding-right:14px}header{padding-bottom:8p
 .stats{grid-template-columns:repeat(4,minmax(0,1fr))}.stat span{font-size:11px}.quick-label{margin-bottom:8px}.quick-label select{font-size:14px}
 
 nav{grid-template-columns:repeat(5,minmax(0,1fr))}nav button{min-width:0;padding-inline:3px;font-size:12px}#camera-preview{width:100%;max-height:280px;object-fit:contain;border-radius:12px}#scan form{margin-bottom:12px}
+
+/* Hunt mode: six touch-friendly tabs without horizontal scrolling. */
+nav{grid-template-columns:repeat(6,minmax(0,1fr))}nav button{overflow-wrap:anywhere;white-space:normal;min-height:44px}#hunt>label{margin-bottom:10px}#hunt>p{color:var(--muted);font-size:13px}#hunt-scan,#hunt-more{width:100%;margin:8px 0}#hunt article label{margin-top:12px}#hunt .product-photo{width:96px;height:96px;object-fit:contain;background:var(--bg);border-radius:8px;float:right;margin:0 0 8px 10px}#hunt article label{clear:both}@media(max-width:360px){nav{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(min-width:700px){nav button{font-size:14px}}
