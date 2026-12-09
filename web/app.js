@@ -114,7 +114,7 @@ $("location-form").onsubmit=e=>{
  showArea();
  $("location-status").textContent=persisted?"Shopping area saved on this device.":"Shopping area is temporary; browser storage unavailable.";
 };
-let cameraStream=null,cameraGeneration=0;
+let cameraStream=null,cameraGeneration=0,cameraControls=null;
 function barcodeKey(value){
  const s=String(value??"").trim();
  if(!/^(?:\d{8}|\d{12,14})$/.test(s))return null;
@@ -138,16 +138,30 @@ function lookupBarcode(){
 }
 function stopCamera(){
  cameraGeneration++;
+ if(cameraControls){cameraControls.stop();cameraControls=null;}
  if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());
  cameraStream=null;$("camera-preview").srcObject=null;$("camera-preview").hidden=true;$("camera-stop").hidden=true;$("camera-start").disabled=false;
 }
 $("barcode-form").onsubmit=e=>{e.preventDefault();lookupBarcode()};
 $("camera-stop").onclick=stopCamera;
 $("camera-start").onclick=async()=>{
- if(!("BarcodeDetector" in window)||!navigator.mediaDevices?.getUserMedia){$("barcode-status").textContent="Camera barcode recognition is unavailable in this browser. Enter the barcode digits instead.";return}
+ if(!navigator.mediaDevices?.getUserMedia||(!("BarcodeDetector" in window)&&!window.ZXingBrowser)){$("barcode-status").textContent="Camera barcode recognition is unavailable in this browser. Enter the barcode digits instead.";return}
  const generation=++cameraGeneration;$("camera-start").disabled=true;$("camera-stop").hidden=false;
  try{
-  const formats=(await BarcodeDetector.getSupportedFormats()).filter(f=>["ean_13","ean_8","upc_a","upc_e"].includes(f));
+  if(!("BarcodeDetector" in window)&&window.ZXingBrowser){
+   const video=$("camera-preview");video.hidden=false;
+   const reader=new window.ZXingBrowser.BrowserMultiFormatOneDReader();
+   const controls=await reader.decodeFromConstraints({video:{facingMode:{ideal:"environment"}},audio:false},video,(result,error,control)=>{
+    if(generation!==cameraGeneration){control?.stop();return}
+    if(!result)return;
+    const raw=result.getText();
+    if(!barcodeKey(raw))return;
+    control?.stop();$("barcode").value=raw;stopCamera();lookupBarcode();
+   });
+   if(generation!==cameraGeneration){controls.stop();return}
+   cameraControls=controls;return;
+  }
+  const formats=(await BarcodeDetector.getSupportedFormats()).filter(f=>["ean_13","ean_8","upc_a"].includes(f));
   if(!formats.length)throw Error("No supported UPC/EAN camera formats");
   const detector=new BarcodeDetector({formats});
   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
