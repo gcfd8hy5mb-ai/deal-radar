@@ -75,3 +75,40 @@ def test_csv_preserves_leading_zeroes(tmp_path):
     file.write_text("retailer,store_id,item_id,title,currency,observed_at,price\nfixture,0001,0012,Test,USD,2026-12-08T20:00:00+00:00,2.00\n")
     result = build_feed(read_rows(file), "fixture", now=NOW)
     assert result["records"][0]["store_id"] == "0001"
+
+
+def test_hunt_metadata_roundtrip():
+    photo = "data:image/png;base64,iVBORw0KGgo="
+    record = build_feed([row(aisle="12", bay="04", catalog_region="Tools",
+                             promotion_type=" Weekly-Sale ", image_data=photo)],
+                        "fixture", now=NOW)["records"][0]
+    assert record["aisle"] == "12"
+    assert record["bay"] == "04"
+    assert record["catalog_region"] == "Tools"
+    assert record["promotion_type"] == "weekly_sale"
+    assert record["image_data"] == photo
+
+
+@pytest.mark.parametrize("value", ["sale", "Weekly Sale", "Special-Buy", "coupon"])
+def test_ordinary_promotion_preserved(value):
+    record = build_feed([row(promotion_type=value, price="0.01")],
+                        "fixture", now=NOW)["records"][0]
+    assert record["promotion_type"] == value.lower().replace(" ", "_").replace("-", "_")
+
+
+@pytest.mark.parametrize("image", [
+    "https://example.invalid/photo.jpg", "data:image/svg+xml;base64,AAAA",
+    "data:image/png;base64,<script>", "data:image/png;base64," + "A" * 350001,
+    None, 123,
+])
+def test_untrusted_or_oversized_photo_omitted(image):
+    record = build_feed([row(image_data=image)], "fixture", now=NOW)["records"][0]
+    assert "image_data" not in record
+
+
+def test_latest_observation_preserves_current_location():
+    older = row(observed_at=(NOW-timedelta(days=1)).isoformat(), aisle="2", bay="1")
+    latest = row(aisle="12", bay="4")
+    record = build_feed([latest, older], "fixture", now=NOW)["records"][0]
+    assert (record["aisle"], record["bay"]) == ("12", "4")
+    assert record["history"]["observations"] == 2
