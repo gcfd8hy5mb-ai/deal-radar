@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false playwright@1.55.1
+      - run: npm install --no-save --package-lock=false playwright@1.55.1 @zxing/browser@0.1.5 @zxing/library@0.21.3 --ignore-scripts
+      - run: cp node_modules/@zxing/browser/umd/zxing-browser.min.js web/zxing-browser.min.js
       - run: npx playwright install --with-deps chromium webkit
       - name: Run browser tests
         run: |
