@@ -41,7 +41,7 @@ for(const engine of [chromium,webkit]){
  sample.records.push(
  {...sample.records[0],item_id:"2",title:"Ordinary weekly sale",promotion_type:"weekly_sale",price_cents:200},
  {...sample.records[0],item_id:"3",title:"Unverified markdown",clearance_observed:false,discount_percent:92,price_cents:800},
- {...sample.records[0],item_id:"4",title:"Regular clearance",price_cents:1500,discount_percent:20},
+ {...sample.records[0],item_id:"4",title:"Regular clearance",upc:"036000291452",price_cents:1500,discount_percent:20},
  {...sample.records[0],item_id:"5",title:"Expired penny",price_cents:1,stale:true});
  await page.locator("#file").setInputFiles({name:"fixture.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(sample))});
  await page.getByText("Imported local observations",{exact:false}).waitFor();
@@ -58,6 +58,15 @@ for(const engine of [chromium,webkit]){
  await page.locator("#quick").selectOption("500");
  assert.equal(await page.locator("article").count(),1);
  await page.locator("#quick").selectOption("");
+ await page.getByRole("button",{name:"Scan",exact:true}).click();
+ await page.locator("#barcode").fill("036000291452");
+ await page.getByRole("button",{name:"Look up barcode"}).click();
+ assert.equal(await page.locator("#barcode-results article").count(),1);
+ await page.locator("#barcode-results").getByText("Regular clearance",{exact:true}).waitFor();
+ await page.locator("#barcode").fill("036000291453");
+ await page.getByRole("button",{name:"Look up barcode"}).click();
+ assert.equal(await page.locator("#barcode-results article").count(),0);
+ await page.getByRole("button",{name:"Clearance",exact:true}).click();
  await page.locator("#file").setInputFiles({name:"invalid.json",mimeType:"application/json",buffer:Buffer.from("{}")});
  await page.getByText("Import rejected:",{exact:false}).waitFor();
  assert.equal(await page.locator("article").count(),1);
