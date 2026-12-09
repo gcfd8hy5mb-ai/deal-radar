@@ -1242,8 +1242,8 @@ async def get_online_deals(settings: Settings) -> list[dict[str, Any]]:
     return (
         keep_verified
         + keep_unverified
-        + unknown[:ONLINE_UNKNOWN_SLOTS]
         + warned[:ONLINE_WARNING_SLOTS]
+        + unknown[:ONLINE_UNKNOWN_SLOTS]
     )
 
 
