@@ -6,6 +6,10 @@ const validPrice=n=>Number.isSafeInteger(n)&&n>0;
 const fresh=r=>r.stale===false&&Number.isFinite(Date.parse(r.observed_at))&&Date.now()-Date.parse(r.observed_at)<=48*3600000&&Date.parse(r.observed_at)<=Date.now();
 const observed=r=>fresh(r)&&r.price_evidence==="observed"&&validPrice(r.price_cents);
 const penny=r=>observed(r)&&r.price_cents===1;
+const ordinary=r=>["sale","weekly_sale","special_buy","coupon"].includes(String(r.promotion_type||"").toLowerCase());
+const extreme=r=>observed(r)&&!ordinary(r)&&(penny(r)||(r.clearance_observed===true&&(r.price_cents<500||(Number.isInteger(r.discount_percent)&&r.discount_percent>=75))));
+const review=r=>observed(r)&&!ordinary(r)&&!extreme(r)&&r.clearance_observed!==true&&Number.isInteger(r.discount_percent)&&r.discount_percent>=90;
+const pennyDeal=r=>penny(r)&&!ordinary(r);
 const read=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}};
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}
 function validate(data){
@@ -43,13 +47,17 @@ function render(){
  const rows=data?.records||[],demo=data?.source==="synthetic_demo";
  setStatus(!data?"No price observations imported. Use Settings to explore demo data.":(demo?"SYNTHETIC DEMO — not real deals.":"Imported local observations — verify prices at the retailer.")+" Records: "+rows.length+".");
  $("summary").replaceChildren();
- for(const [n,label] of [[rows.filter(observed).length,"Recent prices"],[rows.filter(penny).length,"Penny observations"],[rows.filter(r=>observed(r)&&r.clearance_observed===true).length,"Clearance"]]){
+ for(const [n,label] of [[rows.filter(pennyDeal).length,"Penny prices"],[rows.filter(r=>extreme(r)&&r.price_cents<100).length,"Under $1"],[rows.filter(r=>extreme(r)&&r.price_cents<500).length,"Under $5"],[rows.filter(r=>extreme(r)&&r.discount_percent>=90).length,"90%+ off"]]){
  const el=node("div",undefined,"stat");el.append(node("strong",String(n)),node("span",label));$("summary").append(el)}
  $("browse").hidden=view==="settings";$("settings").hidden=view!=="settings";
  document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
  const q=$("search").value.trim().toLowerCase(),ret=$("retailer").value,cat=$("category").value,store=$("store").value;
  const filtered=rows.filter(r=>{
- if(view==="penny"&&!penny(r))return false;
+ if(view==="all"&&!extreme(r)&&!($("review").checked&&review(r)))return false;
+ if(view==="penny"&&!pennyDeal(r))return false;
+ if(view==="all"&&$("quick").value==="100"&&(!extreme(r)||r.price_cents>=100))return false;
+ if(view==="all"&&$("quick").value==="500"&&(!extreme(r)||r.price_cents>=500))return false;
+ if(view==="all"&&$("quick").value==="90"&&(!extreme(r)||!(r.discount_percent>=90)))return false;
  if(view==="saved"&&!saved.has(key(r)))return false;
  if(q&&![r.title,r.brand,r.upc,r.item_id,r.model_number].some(x=>String(x??"").toLowerCase().includes(q)))return false;
  if(ret&&r.retailer!==ret||cat&&r.catalog_region!==cat||store&&r.store_id!==store)return false;
@@ -59,10 +67,11 @@ function render(){
  if($("clearance").checked&&(!observed(r)||r.clearance_observed!==true))return false;
  return true;
  }).sort((a,b)=>(observed(b)?Number(b.classification?.priority)||0:0)-(observed(a)?Number(a.classification?.priority)||0:0)||(a.price_cents??Infinity)-(b.price_cents??Infinity));
+ $("quick").disabled=view!=="all";
  $("count").textContent=filtered.length+" results";$("results").replaceChildren();
  for(const r of filtered.slice(0,limit)){
  const card=node("article");
- const label=!fresh(r)?"Stale or undated":!observed(r)?"Price unknown":penny(r)?"Observed penny price":r.clearance_observed?"Reported clearance":"Observed price";
+ const label=!fresh(r)?"Stale or undated":!observed(r)?"Price unknown":penny(r)?"Observed penny price":review(r)?"Deep markdown — clearance unverified":r.clearance_observed?"Reported clearance":"Observed price";
  card.append(node("span",label,"tag"),node("h3",r.title),node("div",money(r.price_cents),"price"));
  if(Number.isInteger(r.discount_percent)&&observed(r))card.append(node("p",r.discount_percent+"% below reported original price"));
  card.append(node("p",[r.brand,r.store_name||r.store_id,r.catalog_region].filter(Boolean).join(" · ")),node("p",r.in_stock===true?"Reported in stock":r.in_stock===false?"Reported out of stock":"Stock unknown"),node("p","Observed: "+(Number.isFinite(Date.parse(r.observed_at))?new Date(r.observed_at).toLocaleString():"Unknown")));
@@ -78,7 +87,7 @@ function render(){
  const b=node("button",saved.has(key(r))?"Remove from watchlist":"Add to watchlist");
  b.addEventListener("click",()=>{if(saved.has(key(r)))saved.delete(key(r));else saved.add(key(r));const ok=save("dr.saved.v1",[...saved]);render();if(!ok)setStatus($("status").textContent+" Watchlist could not be persisted.")});card.append(b);$("results").append(card);
  }
- if(!filtered.length)$("results").append(node("p","No observations match these filters."));
+ if(!filtered.length)$("results").append(node("p","No qualifying extreme clearance observations match these filters."));
  $("more").hidden=filtered.length<=limit;
 }
 let area=read("dr.area.v1",null);
@@ -110,7 +119,7 @@ $("search").addEventListener("input",()=>{limit=50;render()});
 $("import").onclick=()=>$("file").click();
 $("file").onchange=async()=>{const f=$("file").files[0];if(!f)return;try{if(f.size>20*1024*1024)throw Error("File exceeds 20 MB.");const imported=validate(JSON.parse(await f.text()));if(imported.source==="synthetic_demo")throw Error("Use the Settings demo button for synthetic data.");chooseData(imported)}catch(e){setStatus("Import rejected: "+e.message)}finally{$("file").value=""}};
 document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{view=b.dataset.view;limit=50;render()});
-document.querySelectorAll(".filters input,.filters select").forEach(el=>el.addEventListener("input",()=>{limit=50;render()}));
+document.querySelectorAll(".filters input,.filters select,#quick").forEach(el=>el.addEventListener("input",()=>{limit=50;render()}));
 $("more").onclick=()=>{limit+=50;render()};
 $("demo").onclick=()=>{if(data?.source==="local_observations"&&!confirm("Replace local imported observations with synthetic demo data?"))return;const now=new Date().toISOString();chooseData({schema_version:1,source:"synthetic_demo",records:[["Demo garden planter",1200,75,"Garden"],["Demo desk lamp",1,99,"Lighting"],["Demo kitchen shelf",499,90,"Storage"]].map(([title,price,discount,region],i)=>({retailer:"demo",store_id:"DEMO",store_name:"Synthetic sample store",item_id:"sample-"+i,title,brand:"Demo",currency:"USD",price_cents:price,discount_percent:discount,catalog_region:region,stale:false,price_evidence:"observed",observed_at:now,in_stock:true,clearance_observed:true,classification:{priority:price===1?100:discount}}))});view="all";render()};
 $("clear").onclick=()=>{if(confirm("Remove imported observations from this browser?")){data=null;localStorage.removeItem("dr.data.v1");optionList("retailer","retailer","retailer");optionList("category","catalog_region","catalog_region");optionList("store","store_id","store_name");render()}};
