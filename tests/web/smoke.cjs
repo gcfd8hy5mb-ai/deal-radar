@@ -94,6 +94,50 @@ for(const engine of [chromium,webkit]){
  await page.getByText("Import rejected:",{exact:false}).waitFor();
  assert.equal(await page.locator("article").count(),1);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ // Hunt mode isolates stores even when retailer store IDs overlap.
+ const base=sample.records[0];
+ const huntFixture={schema_version:1,source:"local_observations",records:[
+  {...base,title:"Hunt drill",retailer:"home-depot",store_id:"A",item_id:"H1",discount_percent:90,aisle:"12",bay:"4",catalog_region:"Tools",in_stock:true,image_data:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII="},
+  {...base,title:"Hunt lamp",retailer:"home-depot",store_id:"A",item_id:"H2",discount_percent:85,aisle:"3",catalog_region:"Lighting",in_stock:false},
+  {...base,title:"Other store drill",retailer:"home-depot",store_id:"B",item_id:"H1",discount_percent:95,in_stock:true},
+  {...base,title:"Other retailer drill",retailer:"lowes",store_id:"A",item_id:"H1",discount_percent:95,in_stock:true},
+  {...base,title:"Ordinary promotion",retailer:"home-depot",store_id:"A",item_id:"H3",promotion_type:"weekly_sale",discount_percent:95},
+  {...base,title:"Old clearance",retailer:"home-depot",store_id:"A",item_id:"H4",stale:true,discount_percent:95}
+ ]};
+ await page.locator("#file").setInputFiles({name:"hunt.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(huntFixture))});
+ await page.getByText("Imported local observations",{exact:false}).waitFor();
+ await page.getByRole("button",{name:"Hunt",exact:true}).click();
+ const hunt=page.locator("#hunt-results");
+ const storeA=JSON.stringify(["home-depot","A"]);
+ await page.locator("#hunt-store").selectOption(storeA);
+ assert.equal(await hunt.locator("article").count(),2);
+ assert.equal(await hunt.getByText("Hunt lamp",{exact:true}).count(),1);
+ assert.equal(await hunt.getByText("Aisle 12 · Bay 4",{exact:true}).count(),1);
+ assert.equal(await hunt.locator(".product-photo").count(),1);
+ await page.locator("#hunt-stock").check();
+ assert.equal(await hunt.locator("article").count(),1);
+ await page.locator("#hunt-stock").uncheck();
+ await page.locator("#hunt-threshold").selectOption("95");
+ assert.equal(await hunt.locator("article").count(),0);
+ await page.locator("#hunt-threshold").selectOption("80");
+ await hunt.getByRole("combobox",{name:"Hunt status for Hunt drill"}).selectOption("Purchased");
+ await page.locator("#hunt-pending").check();
+ assert.equal(await hunt.locator("article").count(),1);
+ await page.locator("#hunt-pending").uncheck();
+ await page.reload();
+ await page.getByRole("button",{name:"Hunt",exact:true}).click();
+ assert.equal(await page.locator("#hunt-store").inputValue(),storeA);
+ assert.equal(await hunt.getByRole("combobox",{name:"Hunt status for Hunt drill"}).inputValue(),"Purchased");
+ await page.locator("#hunt-store").selectOption(JSON.stringify(["lowes","A"]));
+ assert.equal(await hunt.locator("article").count(),1);
+ assert.equal(await hunt.getByRole("combobox",{name:"Hunt status for Other retailer drill"}).inputValue(),"Looking");
+ await page.locator("#hunt-store").selectOption(JSON.stringify(["home-depot","B"]));
+ assert.equal(await hunt.getByRole("combobox",{name:"Hunt status for Other store drill"}).inputValue(),"Looking");
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.setViewportSize({width:320,height:700});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await page.locator("#hunt-scan").click();
+ assert.equal(await page.locator("#scan").isVisible(),true);
  assert.deepEqual(errors,[]);assert.equal(external.length,1);assert.equal(new URL(external[0]).origin,"https://api.upcitemdb.com");
  console.log(engine.name()+" mobile smoke passed");
  }finally{await browser.close()}
