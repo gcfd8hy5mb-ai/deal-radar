@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 894f2d51f76a6e4a595c47fb48c8606addb752ce
+          ref: e3a1341acfceb3ac21ee2102ce923a37c64e7c8c
       - name: Stage only approved public application assets
         run: |
           mkdir -p public
